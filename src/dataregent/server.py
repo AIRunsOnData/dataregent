@@ -21,23 +21,30 @@ from dataregent.policy import PolicyViolation
 logger = logging.getLogger(__name__)
 
 _INSTRUCTIONS = (
-    "DataRegent gives read-only access to data. Use show_datasets to see what exists, "
-    "show_schema to see a dataset's fields, then read_data with one SELECT statement. "
+    "DataRegent gives read-only access to data. Use show_sources to see the configured sources, "
+    "discover to find datasets and fields by keyword, show_datasets and show_schema to browse, "
+    "then read_data with one SELECT statement. When there is more than one source, pass source. "
     "Anything that would change data is blocked. Large results are cut; if truncated is true, "
     "filter or aggregate."
 )
-
 
 # Lets MCP clients know these tools never change data.
 _READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True)
 
 
+class UnknownSource(ValueError):
+    """The agent asked for a source that is not configured, or did not say which one."""
+
+
 def build_server(settings: Settings) -> MCPServer:
-    connector = PostgresConnector(
-        dsn=settings.postgres_dsn,
-        query_timeout_ms=settings.query_timeout_ms,
-        max_rows=settings.max_rows,
-    )
+    connectors = {
+        name: PostgresConnector(
+            dsn=source.dsn,
+            query_timeout_ms=settings.query_timeout_ms,
+            max_rows=settings.max_rows,
+        )
+        for name, source in settings.sources.items()
+    }
     activity = ActivityLog(settings.activity_db_path)
     mcp = MCPServer(
         "DataRegent",
@@ -46,7 +53,25 @@ def build_server(settings: Settings) -> MCPServer:
         version=__version__,
     )
 
-    async def _run(operation: str, inputs: dict[str, Any], call: Callable[[], QueryResult]):
+    def _connector(source: str | None) -> PostgresConnector:
+        if source is None:
+            if len(connectors) == 1:
+                return next(iter(connectors.values()))
+            raise UnknownSource(
+                f"Several sources are configured; pass source as one of: {', '.join(connectors)}."
+            )
+        try:
+            return connectors[source]
+        except KeyError:
+            raise UnknownSource(
+                f"Unknown source {source!r}; configured: {', '.join(connectors)}."
+            ) from None
+
+    async def _run(
+        operation: str,
+        inputs: dict[str, Any],
+        call: Callable[[], QueryResult],
+    ) -> dict[str, Any]:
         started = time.monotonic()
         try:
             result = await asyncio.to_thread(call)
@@ -62,30 +87,56 @@ def build_server(settings: Settings) -> MCPServer:
         return _to_payload(result)
 
     @mcp.tool(annotations=_READ_ONLY)
-    async def show_datasets(namespace: str | None = None) -> dict[str, Any]:
+    async def show_sources() -> dict[str, Any]:
+        """List the configured data sources and their types."""
+        rows: list[list[object]] = [[s.name, s.type] for s in settings.sources.values()]
+        return await _run(
+            "show_sources",
+            {},
+            lambda: QueryResult(columns=["source", "type"], rows=rows, truncated=False),
+        )
+
+    @mcp.tool(annotations=_READ_ONLY)
+    async def discover(text: str, source: str | None = None) -> dict[str, Any]:
+        """Find datasets and fields whose names or descriptions mention the text."""
+        return await _run(
+            "discover",
+            {"text": text, "source": source},
+            lambda: _connector(source).discover(text),
+        )
+
+    @mcp.tool(annotations=_READ_ONLY)
+    async def show_datasets(
+        namespace: str | None = None,
+        source: str | None = None,
+    ) -> dict[str, Any]:
         """List the datasets (tables and views) available, optionally in one namespace."""
         return await _run(
             "show_datasets",
-            {"namespace": namespace},
-            lambda: connector.datasets(namespace),
+            {"namespace": namespace, "source": source},
+            lambda: _connector(source).datasets(namespace),
         )
 
     @mcp.tool(annotations=_READ_ONLY)
-    async def show_schema(dataset: str, namespace: str = "public") -> dict[str, Any]:
+    async def show_schema(
+        dataset: str,
+        namespace: str = "public",
+        source: str | None = None,
+    ) -> dict[str, Any]:
         """Show a dataset's fields with their types."""
         return await _run(
             "show_schema",
-            {"dataset": dataset, "namespace": namespace},
-            lambda: connector.schema_of(dataset, namespace),
+            {"dataset": dataset, "namespace": namespace, "source": source},
+            lambda: _connector(source).schema_of(dataset, namespace),
         )
 
     @mcp.tool(annotations=_READ_ONLY)
-    async def read_data(statement: str) -> dict[str, Any]:
+    async def read_data(statement: str, source: str | None = None) -> dict[str, Any]:
         """Run one SELECT statement and return the rows (cut at the limit, see truncated)."""
         return await _run(
             "read_data",
-            {"statement": statement},
-            lambda: connector.read(statement),
+            {"statement": statement, "source": source},
+            lambda: _connector(source).read(statement),
         )
 
     return mcp

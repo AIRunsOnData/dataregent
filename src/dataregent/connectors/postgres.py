@@ -30,6 +30,35 @@ ORDER BY ordinal_position
 """
 
 
+# Matches dataset names, field names and their comments, so agents can find data by meaning.
+# language=PostgreSQL
+_DISCOVER = """
+WITH fields AS (
+    SELECT c.table_schema,
+           c.table_name,
+           c.column_name,
+           c.data_type,
+           c.ordinal_position,
+           col_description(cls.oid, c.ordinal_position::int) AS field_note,
+           obj_description(cls.oid, 'pg_class') AS dataset_note
+    FROM information_schema.columns c
+    JOIN pg_catalog.pg_namespace ns ON ns.nspname = c.table_schema
+    JOIN pg_catalog.pg_class cls ON cls.relname = c.table_name AND cls.relnamespace = ns.oid
+    WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema')
+)
+SELECT table_schema, table_name, column_name, data_type, field_note, dataset_note
+FROM fields
+WHERE table_name ILIKE %(pattern)s
+   OR column_name ILIKE %(pattern)s
+   OR field_note ILIKE %(pattern)s
+   OR dataset_note ILIKE %(pattern)s
+ORDER BY table_schema, table_name, ordinal_position
+LIMIT %(limit)s
+"""
+
+_DISCOVER_LIMIT = 200
+
+
 @dataclass(frozen=True)
 class QueryResult:
     columns: list[str]
@@ -59,6 +88,19 @@ class PostgresConnector:
         if not rows:
             raise ValueError(f"Table {schema}.{table} was not found.")
         return QueryResult(columns=columns, rows=rows, truncated=False)
+
+    def discover(self, text: str) -> QueryResult:
+        """Find datasets and fields whose names or comments contain the text."""
+        cleaned = text.strip()
+        if not cleaned:
+            raise ValueError("Give a word or phrase to search for.")
+        # Treat the text literally: escape LIKE wildcards before wrapping it in %...%.
+        escaped = cleaned.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        columns, rows = self._fetch(
+            _DISCOVER, {"pattern": f"%{escaped}%", "limit": _DISCOVER_LIMIT + 1}
+        )
+        truncated = len(rows) > _DISCOVER_LIMIT
+        return QueryResult(columns=columns, rows=rows[:_DISCOVER_LIMIT], truncated=truncated)
 
     def _fetch(
         self,

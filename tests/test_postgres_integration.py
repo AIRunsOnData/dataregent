@@ -27,6 +27,8 @@ def orders_table() -> None:
         conn.execute("DROP TABLE IF EXISTS public.orders")
         conn.execute("CREATE TABLE public.orders (id int PRIMARY KEY, amount numeric NOT NULL)")
         conn.execute("INSERT INTO public.orders SELECT g, g * 10 FROM generate_series(1, 5) g")
+        conn.execute("COMMENT ON TABLE public.orders IS 'Customer purchases'")
+        conn.execute("COMMENT ON COLUMN public.orders.amount IS 'Order value in GBP'")
 
 
 def _connector(max_rows: int = 1000, timeout_ms: int = 5000) -> PostgresConnector:
@@ -78,3 +80,16 @@ def test_schema_of_lists_columns() -> None:
 def test_schema_of_missing_dataset_raises() -> None:
     with pytest.raises(ValueError, match="was not found"):
         _connector().schema_of("no_such_table")
+
+
+def test_discover_matches_names_and_descriptions() -> None:
+    by_name = _connector().discover("amount")
+    assert ["public", "orders", "amount"] == by_name.rows[0][:3]
+    by_note = _connector().discover("gbp")
+    assert by_note.rows[0][4] == "Order value in GBP"
+    by_dataset_note = _connector().discover("purchases")
+    assert {row[2] for row in by_dataset_note.rows} == {"id", "amount"}
+
+
+def test_discover_treats_wildcards_literally() -> None:
+    assert _connector().discover("%").rows == []

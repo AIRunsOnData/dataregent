@@ -30,3 +30,15 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t dataregent:ci .
+      - name: Image starts and fails cleanly without config
+        run: |
+          set +e
+          out=$(docker run --rm dataregent:ci 2>&1); code=$?
+          echo "$out"
+          [ $code -ne 0 ] && echo "$out" | grep -q "No data source configured"

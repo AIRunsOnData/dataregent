@@ -1,0 +1,15 @@
+# Copy to dataregent.yaml (or set DATAREGENT_CONFIG). Never put passwords here:
+# ${VAR} is read from the environment when DataRegent starts.
+sources:
+  sales:
+    type: postgres
+    dsn: ${SALES_DB_DSN}
+  operations:
+    type: postgres
+    dsn: ${OPS_DB_DSN}
+
+limits:
+  max_rows: 1000
+  query_timeout_ms: 30000
+
+activity_db: dataregent_activity.db
