@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dataregent"
+version = "0.1.0.dev0"
+description = "Governed, read-only data access for AI agents, over MCP."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Rakesh Chaudhary", email = "hello@airunsondata.com" }]
+requires-python = ">=3.10"
+keywords = ["mcp", "ai-agents", "data-engineering", "postgres", "read-only", "data-governance"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Database",
+]
+dependencies = [
+    "mcp>=2.3,<3",
+    "sqlparse>=0.5",
+    "psycopg[binary]>=3.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.8"]
+
+[project.scripts]
+dataregent = "dataregent.__main__:main"
+
+[project.urls]
+Homepage = "https://airunsondata.com"
+Source = "https://github.com/AIRunsOnData/dataregent"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dataregent"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
