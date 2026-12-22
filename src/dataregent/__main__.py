@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 
-from dataregent.config import load_settings
+from dataregent.config import ConfigError, load_settings
 from dataregent.server import build_server
 
 
@@ -16,7 +16,12 @@ def main() -> None:
         stream=sys.stderr,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
-    build_server(load_settings()).run()
+    try:
+        settings = load_settings()
+    except ConfigError as exc:
+        # A config mistake should read as one clear line, not a traceback.
+        sys.exit(f"dataregent: {exc}")
+    build_server(settings).run()
 
 
 if __name__ == "__main__":
