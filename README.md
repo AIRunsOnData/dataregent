@@ -11,7 +11,7 @@ DataRegent is an open-source [MCP](https://modelcontextprotocol.io) server that 
 - **Works with any MCP client**
 - **Open source and self-hosted**
 
-> **Status: pre-alpha (v0.1 in development).** PostgreSQL first; more sources on the roadmap.
+> **Status: alpha (v0.1.0).** PostgreSQL first; more sources on the roadmap.
 
 ## Tools
 
@@ -29,9 +29,7 @@ Requires Python 3.10+ and a PostgreSQL database. Create a **read-only database u
 agent; DataRegent is a second line of defence, not a replacement for database permissions.
 
 ```bash
-git clone https://github.com/AIRunsOnData/dataregent.git
-cd dataregent
-pip install -e .
+pip install dataregent
 export DATAREGENT_POSTGRES_DSN="postgresql://reader:secret@localhost:5432/mydb"
 dataregent
 ```
